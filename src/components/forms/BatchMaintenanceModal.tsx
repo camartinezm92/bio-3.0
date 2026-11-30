@@ -30,6 +30,11 @@ import { collection, addDoc, serverTimestamp, query, where, getDocs } from 'fire
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/lib/AuthContext';
 import { syncEquipmentWithHistory } from '@/lib/sync-logic';
+import {
+  extractDateFromFilename as parseDateFromFilename,
+  extractReportNumberFromFilename,
+  inferReportTypeFromFilename
+} from '@/lib/filenameParser';
 import { cn } from '@/lib/utils';
 
 interface BatchMaintenanceModalProps {
@@ -89,63 +94,14 @@ export const BatchMaintenanceModal: React.FC<BatchMaintenanceModalProps> = ({
     });
   };
 
-  // Extract a sensible date from filename if available (e.g., 2024-05-12 or 20240512)
-  const extractDateFromFilename = (filename: string): string => {
-    const matchIso = filename.match(/\b(20\d{2})[-_/.](0[1-9]|1[0-2])[-_/.](0[1-9]|[12]\d|3[01])\b/);
-    if (matchIso) {
-      return `${matchIso[1]}-${matchIso[2]}-${matchIso[3]}`;
-    }
-    const matchCompact = filename.match(/\b(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\b/);
-    if (matchCompact) {
-      return `${matchCompact[1]}-${matchCompact[2]}-${matchCompact[3]}`;
-    }
-    return globalDate || new Date().toISOString().slice(0, 10);
-  };
-
-  // Extract potential report number from filename (e.g., MFFL-26-09-002 - XZZS33457 - VENTILADOR.pdf, MP-1234, RP2024-001)
-  const extractReportNumber = (filename: string, index: number): string => {
-    const clean = filename.replace(/\.[^/.]+$/, '').trim();
-
-    const parts = clean.split(/\s+-\s+/).map(p => p.trim()).filter(Boolean);
-    if (parts.length >= 2) {
-      const firstSeg = parts[0];
-      if (/^[A-Za-z0-9]{2,}(?:[-_][A-Za-z0-9]+)*$/.test(firstSeg) && /\d/.test(firstSeg) && firstSeg.length <= 40) {
-        return firstSeg.toUpperCase();
-      }
-    }
-
-    const leadingCodeMatch = clean.match(/^([A-Za-z]{2,12}(?:-[A-Za-z0-9]{1,12}){1,5})(?=[\s_]|$)/);
-    if (leadingCodeMatch && /\d/.test(leadingCodeMatch[1])) {
-      return leadingCodeMatch[1].toUpperCase();
-    }
-
-    const match = clean.match(/(?:RP|MP|MC|CAL|REP|NRO|CERT|DOC)[-_# ]*([a-zA-Z0-9-]+)/i);
-    if (match && match[1]) {
-      return match[0].toUpperCase().replace(/\s+/g, '-');
-    }
-    const year = new Date().getFullYear();
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    return `HIST-${year}-${index + 1}-${randomSuffix}`;
-  };
-
-  // Infer maintenance type from filename keywords
-  const inferTypeFromFilename = (filename: string): 'preventive' | 'corrective' | 'calibration' => {
-    const lower = filename.toLowerCase();
-    if (lower.includes('calibracion') || lower.includes('calibración') || lower.includes('metrolog') || lower.includes('certificado')) {
-      return 'calibration';
-    }
-    if (lower.includes('correctivo') || lower.includes('falla') || lower.includes('reparac') || lower.includes('danio') || lower.includes('daño')) {
-      return 'corrective';
-    }
-    return globalType;
-  };
-
   const handleFilesAdded = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setOverallError(null);
 
     const newItems: BatchItem[] = [];
     const currentLength = items.length;
+    const year = new Date().getFullYear();
+    const fallbackDate = globalDate || new Date().toISOString().slice(0, 10);
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -155,9 +111,11 @@ export const BatchMaintenanceModal: React.FC<BatchMaintenanceModalProps> = ({
         continue;
       }
 
-      const inferredDate = extractDateFromFilename(file.name);
-      const inferredType = inferTypeFromFilename(file.name);
-      const inferredNumber = extractReportNumber(file.name, currentLength + i);
+      const inferredDate = parseDateFromFilename(file.name, fallbackDate).date;
+      const inferredType = inferReportTypeFromFilename(file.name, globalType);
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      const fallbackCode = `HIST-${year}-${currentLength + i + 1}-${randomSuffix}`;
+      const inferredNumber = extractReportNumberFromFilename(file.name, fallbackCode);
 
       newItems.push({
         id: `batch-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,

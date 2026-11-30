@@ -46,6 +46,12 @@ import {
 import { db, cleanFirestoreData, handleFirestoreError, OperationType } from '@/lib/firebase';
 import { useAuth } from '@/lib/AuthContext';
 import { syncEquipmentWithHistory } from '@/lib/sync-logic';
+import {
+  extractDateFromFilename,
+  extractReportNumberFromFilename,
+  inferReportTypeFromFilename,
+  matchEquipmentFromFilename
+} from '@/lib/filenameParser';
 import { cn } from '@/lib/utils';
 
 interface MultiEquipmentBatchModalProps {
@@ -65,6 +71,7 @@ export interface MultiBatchRow {
   autoMatched?: boolean;
   type: 'preventive' | 'corrective' | 'calibration';
   date: string;
+  dateAutoDetected?: boolean;
   technicianName: string;
   reportNumber: string;
   status: 'pending' | 'uploading' | 'success' | 'error';
@@ -102,8 +109,6 @@ const formatBytes = (bytes: number) => {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
-
-const normalizeToken = (val: string) => (val || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 
 export const MultiEquipmentBatchModal: React.FC<MultiEquipmentBatchModalProps> = ({
   open,
@@ -195,127 +200,6 @@ export const MultiEquipmentBatchModal: React.FC<MultiEquipmentBatchModalProps> =
     });
   };
 
-  const extractDateFromFilename = (filename: string): string => {
-    const matchIso = filename.match(/\b(20\d{2})[-_/.](0[1-9]|1[0-2])[-_/.](0[1-9]|[12]\d|3[01])\b/);
-    if (matchIso) {
-      return `${matchIso[1]}-${matchIso[2]}-${matchIso[3]}`;
-    }
-    const matchDmy = filename.match(/\b(0[1-9]|[12]\d|3[01])[-_/.](0[1-9]|1[0-2])[-_/.](20\d{2})\b/);
-    if (matchDmy) {
-      return `${matchDmy[3]}-${matchDmy[2]}-${matchDmy[1]}`;
-    }
-    const matchCompact = filename.match(/\b(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\b/);
-    if (matchCompact) {
-      return `${matchCompact[1]}-${matchCompact[2]}-${matchCompact[3]}`;
-    }
-    return globalDate || new Date().toISOString().slice(0, 10);
-  };
-
-  const inferTypeFromFilename = (filename: string): 'preventive' | 'corrective' | 'calibration' => {
-    const lower = filename.toLowerCase();
-    if (
-      lower.includes('calibrac') ||
-      lower.includes('metrolog') ||
-      lower.includes('certific') ||
-      lower.includes('calificacion') ||
-      lower.includes('calificación')
-    ) {
-      return 'calibration';
-    }
-    if (
-      lower.includes('correctiv') ||
-      lower.includes('falla') ||
-      lower.includes('reparac') ||
-      lower.includes('danio') ||
-      lower.includes('daño')
-    ) {
-      return 'corrective';
-    }
-    if (lower.includes('preventiv')) {
-      return 'preventive';
-    }
-    return globalType;
-  };
-
-  const extractReportNumber = (filename: string, index: number): string => {
-    const clean = filename.replace(/\.[^/.]+$/, '').trim();
-
-    // 1. Format "CODIGO - SERIAL - EQUIPO" (e.g. "MFFL-26-09-002 - XZZS33457 - VENTILADOR")
-    const parts = clean.split(/\s+-\s+/).map(p => p.trim()).filter(Boolean);
-    if (parts.length >= 2) {
-      const firstSeg = parts[0];
-      if (/^[A-Za-z0-9]{2,}(?:[-_][A-Za-z0-9]+)*$/.test(firstSeg) && /\d/.test(firstSeg) && firstSeg.length <= 40) {
-        return firstSeg.toUpperCase();
-      }
-    }
-
-    // 2. Leading structured code at start of filename (e.g. "MFFL-26-09-002_VENTILADOR" or "MFFL-26-09-002")
-    const leadingCodeMatch = clean.match(/^([A-Za-z]{2,12}(?:-[A-Za-z0-9]{1,12}){1,5})(?=[\s_]|$)/);
-    if (leadingCodeMatch && /\d/.test(leadingCodeMatch[1])) {
-      return leadingCodeMatch[1].toUpperCase();
-    }
-
-    // 3. Fallback keyword pattern (RP-123, MP-01, etc.)
-    const match = clean.match(/(?:RP|MP|MC|CAL|REP|NRO|CERT|DOC)[-_# ]*([a-zA-Z0-9-]+)/i);
-    if (match && match[1]) {
-      return match[0].toUpperCase().replace(/\s+/g, '-');
-    }
-
-    const year = new Date().getFullYear();
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    return `LOT-${year}-${index + 1}-${randomSuffix}`;
-  };
-
-  const tryMatchEquipmentFromFilename = (filename: string): Equipment | undefined => {
-    const clean = filename.replace(/\.[^/.]+$/, '').trim();
-    if (!clean) return undefined;
-
-    const parts = clean.split(/\s+-\s+/).map(p => p.trim()).filter(Boolean);
-    const activePool = equipmentList.filter(e => e.serial || e.assetNumber);
-
-    // If format is "CODIGO - SERIAL - EQUIPO", prioritize exact matching on the serial segment (parts[1])
-    if (parts.length >= 2) {
-      const serialSegment = parts[1];
-      const normSeg = normalizeToken(serialSegment);
-      if (normSeg.length >= 3) {
-        const exactSerial = activePool.filter(eq => normalizeToken(eq.serial || '') === normSeg);
-        if (exactSerial.length === 1) return exactSerial[0];
-
-        // Handle double/compound serials like "FMA028743BG-FMAO06770BG"
-        const subTokens = serialSegment.split(/[-_/,\s]+/).map(normalizeToken).filter(t => t.length >= 4);
-        if (subTokens.length > 0) {
-          const subMatches = activePool.filter(eq => {
-            const s = normalizeToken(eq.serial || '');
-            return s.length >= 4 && subTokens.some(tok => s === tok || s.includes(tok) || tok.includes(s));
-          });
-          if (subMatches.length === 1) return subMatches[0];
-        }
-
-        const exactAsset = activePool.filter(eq => normalizeToken(eq.assetNumber || '') === normSeg);
-        if (exactAsset.length === 1) return exactAsset[0];
-      }
-    }
-
-    // Exclude leading report code segment when searching remaining text so report codes don't falsely match serials
-    const searchTarget = parts.length >= 2 ? parts.slice(1).join(' ') : clean;
-    const normalizedFile = normalizeToken(searchTarget);
-    if (!normalizedFile) return undefined;
-
-    const serialMatches = activePool.filter(eq => {
-      const s = normalizeToken(eq.serial || '');
-      return s.length >= 4 && normalizedFile.includes(s);
-    });
-    if (serialMatches.length === 1) return serialMatches[0];
-
-    const assetMatches = activePool.filter(eq => {
-      const a = normalizeToken(eq.assetNumber || '');
-      return a.length >= 4 && normalizedFile.includes(a);
-    });
-    if (assetMatches.length === 1) return assetMatches[0];
-
-    return undefined;
-  };
-
   const handleFilesAdded = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setOverallError(null);
@@ -323,6 +207,7 @@ export const MultiEquipmentBatchModal: React.FC<MultiEquipmentBatchModalProps> =
     const allowedExts = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
     const newRows: MultiBatchRow[] = [];
     const baseLen = rows.length;
+    const year = new Date().getFullYear();
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -342,7 +227,11 @@ export const MultiEquipmentBatchModal: React.FC<MultiEquipmentBatchModalProps> =
         continue;
       }
 
-      const matchedEq = tryMatchEquipmentFromFilename(file.name);
+      const matchedEq = matchEquipmentFromFilename(file.name, equipmentList);
+      const fallbackDate = globalDate || new Date().toISOString().slice(0, 10);
+      const parsedDate = extractDateFromFilename(file.name, fallbackDate);
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      const fallbackCode = `LOT-${year}-${baseLen + i + 1}-${randomSuffix}`;
 
       newRows.push({
         id: `mb-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
@@ -352,10 +241,11 @@ export const MultiEquipmentBatchModal: React.FC<MultiEquipmentBatchModalProps> =
         size: file.size,
         equipmentId: matchedEq?.id || '',
         autoMatched: Boolean(matchedEq),
-        type: inferTypeFromFilename(file.name),
-        date: extractDateFromFilename(file.name),
+        type: inferReportTypeFromFilename(file.name, globalType),
+        date: parsedDate.date,
+        dateAutoDetected: parsedDate.autoDetected,
         technicianName: globalTechnician,
-        reportNumber: extractReportNumber(file.name, baseLen + i),
+        reportNumber: extractReportNumberFromFilename(file.name, fallbackCode),
         status: 'pending'
       });
     }
@@ -988,10 +878,17 @@ export const MultiEquipmentBatchModal: React.FC<MultiEquipmentBatchModalProps> =
                           <Input
                             type="date"
                             value={row.date}
-                            onChange={e => updateRow(row.id, { date: e.target.value })}
+                            onChange={e =>
+                              updateRow(row.id, { date: e.target.value, dateAutoDetected: false })
+                            }
                             disabled={rowDisabled}
                             className="h-8 text-xs tabular-nums bg-white"
                           />
+                          {row.dateAutoDetected && (
+                            <p className="text-[10px] text-emerald-700 mt-1 truncate">
+                              Detectada del archivo
+                            </p>
+                          )}
                         </td>
 
                         {/* Técnico / Proveedor */}
