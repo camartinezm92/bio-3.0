@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import {
   Equipment,
   MaintenanceReport,
@@ -1036,9 +1036,12 @@ export default function ObsolescenceMatrix() {
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-slate-900 leading-tight">
+                              <Link
+                                to={`/equipment/${ev.equipmentId}`}
+                                className="font-bold text-slate-900 hover:text-primary hover:underline leading-tight"
+                              >
                                 {ev.equipmentName}
-                              </span>
+                              </Link>
                               {casesByEquipmentId[ev.equipmentId]?.[0] && (
                                 <span className={cn(
                                   "text-[9px] font-black px-1.5 py-0.5 rounded border inline-flex items-center gap-0.5 shrink-0",
@@ -1121,15 +1124,13 @@ export default function ObsolescenceMatrix() {
                               >
                                 Evaluar
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => navigate(`/equipment/${ev.equipmentId}`)}
-                                className="h-7 w-7 p-0 rounded-lg text-slate-500 hover:text-slate-900"
-                                title="Ver Hoja de Vida"
+                              <Link
+                                to={`/equipment/${ev.equipmentId}`}
+                                className="h-7 w-7 p-0 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center justify-center transition-colors"
+                                title="Ver Hoja de Vida (clic derecho para abrir en nueva pestaña)"
                               >
                                 <ExternalLink className="h-3.5 w-3.5" />
-                              </Button>
+                              </Link>
                             </div>
                           </TableCell>
                         </TableRow>

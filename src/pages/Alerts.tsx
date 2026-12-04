@@ -8,9 +8,9 @@ import {
 } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { AlertTriangle, Clock, FileWarning, Bell, ClipboardCheck, Loader2, ExternalLink } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { collection, onSnapshot, query, where, doc, setDoc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Equipment, ComplianceSubmission, Service, AlertConfig } from '@/types';
@@ -52,7 +52,6 @@ const DEFAULT_CONFIG: AlertConfig = {
 };
 
 export default function Alerts() {
-  const navigate = useNavigate();
   const { scope, scopeConfig, filterByScope } = useTechnologyScope();
   const [loading, setLoading] = React.useState(true);
   const [showConfig, setShowConfig] = React.useState(false);
@@ -306,13 +305,12 @@ export default function Alerts() {
     return expiration && now <= expiration;
   });
 
-  const handleAction = (alert: AppAlert) => {
+  const getAlertTargetPath = (alert: AppAlert) => {
     if (alert.type === 'checklist') {
       const scopeParam = (alert as any).scopeParam ? `?scope=${(alert as any).scopeParam}` : '';
-      navigate(`/compliance/checklist/${alert.targetId}${scopeParam}`);
-    } else {
-      navigate(`/equipment/${alert.targetId}`);
+      return `/compliance/checklist/${alert.targetId}${scopeParam}`;
     }
+    return `/equipment/${alert.targetId}`;
   };
 
   const handleDismiss = (id: string) => {
@@ -580,13 +578,16 @@ export default function Alerts() {
                   >
                     Omitir
                   </Button>
-                  <Button 
-                    className="rounded-lg h-7 px-4 font-black text-[10px] shadow-sm transition-all flex items-center gap-1.5"
-                    onClick={() => handleAction(alert)}
+                  <Link
+                    to={getAlertTargetPath(alert)}
+                    className={cn(
+                      buttonVariants({ variant: 'default', size: 'sm' }),
+                      "rounded-lg h-7 px-4 font-black text-[10px] shadow-sm transition-all inline-flex items-center gap-1.5"
+                    )}
                   >
                     {alert.type === 'checklist' ? 'Iniciar' : 'Gestionar'}
                     <ExternalLink className="h-2.5 w-2.5" />
-                  </Button>
+                  </Link>
                 </div>
               </CardContent>
             </Card>

@@ -62,7 +62,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { resolveEquipmentScope } from '@/lib/scopeUtils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import EquipmentForm from '@/components/forms/EquipmentForm';
 import { MultiEquipmentBatchModal } from '@/components/forms/MultiEquipmentBatchModal';
 import { collection, onSnapshot, doc, updateDoc, deleteDoc, addDoc, serverTimestamp } from 'firebase/firestore';
@@ -772,12 +772,12 @@ export default function Inventory() {
                 <TableRow key={eq.id} className="border-slate-50 hover:bg-slate-50/30 transition-colors">
                   <TableCell className="px-6 py-5">
                     <div className="space-y-1">
-                      <button 
-                        onClick={() => navigate(`/equipment/${eq.id}`)}
-                        className="font-bold text-slate-900 hover:text-primary transition-colors text-left block"
+                      <Link 
+                        to={`/equipment/${eq.id}`}
+                        className="font-bold text-slate-900 hover:text-primary hover:underline transition-colors text-left inline-block"
                       >
                         {eq.name}
-                      </button>
+                      </Link>
                       {scope === 'all' && (() => {
                         const eqScope = resolveEquipmentScope(eq);
                         return (
@@ -903,7 +903,7 @@ export default function Inventory() {
                         <MoreVertical className="h-5 w-5" />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="rounded-xl p-2 shadow-xl border-slate-100">
-                        <DropdownMenuItem onClick={() => navigate(`/equipment/${eq.id}`)} className="rounded-lg py-2.5 cursor-pointer">
+                        <DropdownMenuItem render={<Link to={`/equipment/${eq.id}`} />} className="rounded-lg py-2.5 cursor-pointer">
                           <Eye className="mr-3 h-4 w-4 text-slate-400" /> Ver Hoja de Vida
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => { setEditingEquipment(eq); setShowForm(true); }} className="rounded-lg py-2.5 cursor-pointer">

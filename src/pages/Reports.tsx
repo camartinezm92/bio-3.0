@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { 
   Table, 
@@ -236,7 +236,16 @@ export default function Reports() {
                     <span className="font-mono text-xs font-bold text-slate-400">{report.reportNumber || 'S/N'}</span>
                   </TableCell>
                   <TableCell>
-                    <div className="font-bold text-slate-900">{report.equipmentName}</div>
+                    {report.equipmentId ? (
+                      <Link
+                        to={`/equipment/${report.equipmentId}`}
+                        className="font-bold text-slate-900 hover:text-primary hover:underline inline-block"
+                      >
+                        {report.equipmentName}
+                      </Link>
+                    ) : (
+                      <div className="font-bold text-slate-900">{report.equipmentName}</div>
+                    )}
                     <div className="text-[10px] text-slate-400 font-medium">ID: {report.equipmentId}</div>
                   </TableCell>
                   <TableCell>
